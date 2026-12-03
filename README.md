@@ -4,7 +4,7 @@
 
 **在线演示：[https://nl1492.github.io/music-ring-player/](https://nl1492.github.io/music-ring-player/)**
 
-## ✨ 特性
+## 特性
 
 - **封闭 3D 圆环**：14 张专辑卡片以约 880px 半径组成圆柱形阵列，透视深度可调
 - **惯性物理**：拖拽、滚轮拨动后有角速度衰减与自动吸附（SNAP）对齐到最近卡片
@@ -14,7 +14,7 @@
 - **完整播放器**：播放/暂停、上下曲、进度条拖拽（scrub）、音量/静音、播完自动切歌
 - **Rig 调节面板**：可实时调节 Tilt Z / Pitch X / 半径 / 透视 / 速度 / 背面可见度，一键 RESET
 
-## 🎮 操作方式
+## 操作方式
 
 | 操作 | 效果 |
 |------|------|
@@ -25,7 +25,7 @@
 | 点击卡片 | 居中该专辑并播放 |
 | 点击底部播放条 | 播放控制、进度跳转、音量 |
 
-## 🛠 技术实现
+## 技术实现
 
 - **单文件架构**：HTML + CSS + 原生 JS，全部内联，约 78 KB
 - **GPU 加速渲染**：`transform-style: preserve-3d` + `translate3d`，卡片静态 3D 变换只计算一次，动画循环仅更新相机 Rig
@@ -33,7 +33,7 @@
 - **Web Audio 合成引擎**：`OscillatorNode` + `BiquadFilterNode` + `GainNode` 构建音色，按 BPM 步进音序器驱动
 - **虚拟播放时钟**：`currentTime` 在 rAF 循环中累加，驱动进度条、自动切歌与封面律动
 
-## 🚀 本地运行
+## 本地运行
 
 无需构建，直接用浏览器打开 `index.html` 即可；或：
 
@@ -44,7 +44,7 @@ git clone https://github.com/NL1492/music-ring-player.git
 
 > 注：浏览器要求用户先交互一次才能启动 AudioContext，首次点击播放后声音正常。
 
-## 📦 部署
+## 部署
 
 托管于 GitHub Pages（`main` 分支根目录）。修改 `index.html` 后 push 即自动重新部署。
 
