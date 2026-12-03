@@ -1,0 +1,2168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Closed Ring Music Archive</title>
+  <style>
+    :root {
+      --bg-canvas: #060606;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #52525b;
+      --card-size: clamp(200px, 21.5vw, 310px);
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    /* Subtle Film Grain & Matte Vignette */
+    .film-grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 45;
+      opacity: 0.032;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 40;
+      background: radial-gradient(ellipse at center, transparent 42%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
+    /* =========================================================================
+       TOP MINIMALIST BAR
+    ========================================================================= */
+    .top-nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 54px;
+      padding: 0 28px;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      background: linear-gradient(180deg, rgba(6, 6, 6, 0.92) 0%, rgba(6, 6, 6, 0) 100%);
+    }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      min-width: 0;
+    }
+
+    .nav-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      transition: color 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .nav-item:hover,
+    .nav-item.active {
+      color: #ffffff;
+    }
+
+    .status-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #e4e4e7;
+    }
+
+    .nav-pill-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.03);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .nav-pill-btn:hover,
+    .nav-pill-btn.active {
+      border-color: rgba(255, 255, 255, 0.42);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    /* =========================================================================
+       3D STAGE, TILTED CAMERA RIG & CLOSED RING ASSEMBLY
+    ========================================================================= */
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      perspective: 1200px;
+      perspective-origin: 50% 48%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      touch-action: none;
+      overflow: hidden;
+    }
+
+    #stage.dragging {
+      cursor: grabbing;
+    }
+
+    #ambient-glow {
+      position: fixed;
+      top: 48%;
+      left: 50%;
+      width: 520px;
+      height: 520px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.18;
+      pointer-events: none;
+      z-index: 1;
+      transition: background 0.65s ease;
+      will-change: opacity;
+    }
+
+    #camera-rig {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      will-change: transform;
+    }
+
+    #ring-assembly {
+      position: relative;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    /* Album Card: CRITICAL backface-visibility: visible for opposite-side peek-through */
+    .album-card {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: var(--card-size);
+      height: var(--card-size);
+      transform-style: preserve-3d;
+      backface-visibility: visible;
+      -webkit-backface-visibility: visible;
+      will-change: opacity;
+      cursor: pointer;
+    }
+
+    .card-media {
+      position: absolute;
+      inset: 0;
+      border-radius: 2px;
+      overflow: hidden;
+      background: #0a0a0c;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      transform: translateZ(0px);
+      backface-visibility: visible;
+      -webkit-backface-visibility: visible;
+    }
+
+    .card-media img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }
+
+    .card-img-color {
+      opacity: 0;
+      will-change: opacity;
+    }
+
+    .card-dim {
+      position: absolute;
+      inset: 0;
+      background: #060608;
+      opacity: 0.5;
+      pointer-events: none;
+      will-change: opacity;
+    }
+
+    .card-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.82) 100%);
+      pointer-events: none;
+    }
+
+    /* Bottom-Left Micro-Typography */
+    .card-meta-3d {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 13px;
+      pointer-events: none;
+      transform: translateZ(18px);
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      text-shadow: 0 4px 14px rgba(0, 0, 0, 0.95);
+      opacity: 0.65;
+      transition: opacity 0.25s ease;
+    }
+
+    .album-card.is-active .card-meta-3d {
+      opacity: 1;
+    }
+
+    .card-code {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.2em;
+      color: #a1a1aa;
+      margin-bottom: 3px;
+    }
+
+    .card-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #ffffff;
+      line-height: 1.25;
+    }
+
+    .card-artist {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #a1a1aa;
+      margin-top: 2px;
+    }
+
+    /* Centered 4-Bracket HUD Play/Pause Reticle */
+    .play-reticle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 72px;
+      height: 72px;
+      transform: translate(-50%, -50%) translateZ(42px) scale(0.86);
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.9));
+      transition: opacity 0.26s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 10;
+    }
+
+    .album-card.is-active .play-reticle {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, -50%) translateZ(42px) scale(1);
+    }
+
+    .play-reticle:hover {
+      transform: translate(-50%, -50%) translateZ(50px) scale(1.07) !important;
+    }
+
+    .reticle-ring {
+      position: absolute;
+      inset: 0;
+    }
+
+    .play-reticle.is-playing .reticle-ring {
+      animation: spinSlow 14s linear infinite;
+    }
+
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .reticle-core {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: rgba(6, 6, 6, 0.56);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s ease;
+    }
+
+    .play-reticle:hover .reticle-core {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    /* =========================================================================
+       COMPACT FLOATING 3D RIG PANEL
+    ========================================================================= */
+    .rig-hud {
+      position: fixed;
+      top: 62px;
+      right: 28px;
+      width: 264px;
+      padding: 15px 16px;
+      border-radius: 10px;
+      background: rgba(10, 10, 12, 0.86);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+      z-index: 55;
+      transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .rig-hud.hidden-panel {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.97);
+      pointer-events: none;
+    }
+
+    .rig-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 13px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .rig-title {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #e4e4e7;
+    }
+
+    .rig-reset {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      padding: 3px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .rig-reset:hover {
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    .rig-row {
+      margin-bottom: 11px;
+    }
+
+    .rig-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .rig-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+
+    .rig-val {
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       SLIDE-OVER RELEASES DRAWER
+    ========================================================================= */
+    .drawer {
+      position: fixed;
+      top: 54px;
+      right: 0;
+      bottom: 72px;
+      width: 340px;
+      max-width: 100vw;
+      background: rgba(8, 8, 10, 0.94);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-left: 1px solid var(--border-subtle);
+      z-index: 58;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+    }
+
+    .drawer.closed {
+      transform: translateX(104%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .drawer-header {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .drawer-title {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .drawer-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .drawer-list::-webkit-scrollbar { width: 4px; }
+    .drawer-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 4px; }
+
+    .track-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 7px 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      text-align: left;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .track-row:hover {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .track-row.active {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .track-row img {
+      width: 38px;
+      height: 38px;
+      border-radius: 2px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .track-row-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .track-row-title {
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-row-artist {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-row-dur {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       BOTTOM PERSISTENT AUDIO PLAYER BAR
+    ========================================================================= */
+    .player-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 72px;
+      padding: 0 28px;
+      z-index: 60;
+      background: rgba(6, 6, 6, 0.9);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .player-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 240px;
+      min-width: 0;
+      flex-shrink: 0;
+    }
+
+    .player-thumb-wrap {
+      width: 40px;
+      height: 40px;
+      border-radius: 2px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
+      background: #111;
+    }
+
+    .player-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .player-meta {
+      min-width: 0;
+    }
+
+    .player-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-artist {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-center {
+      flex: 1;
+      max-width: 600px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      padding: 6px;
+      color: var(--text-secondary);
+      transition: color 0.18s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .icon-btn:hover {
+      color: #ffffff;
+    }
+
+    .play-btn-main {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.05);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    .play-btn-main:hover {
+      background: #ffffff;
+      color: #060606;
+    }
+
+    .progress-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .time-label {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      width: 32px;
+    }
+
+    .time-label.right { text-align: right; }
+
+    .progress-bar {
+      position: relative;
+      flex: 1;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 1.5px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #ffffff;
+    }
+
+    .progress-knob {
+      position: absolute;
+      left: 0%;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ffffff;
+      transform: translateX(-50%);
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .progress-bar:hover .progress-knob {
+      opacity: 1;
+    }
+
+    .player-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    input[type="range"].sleek-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"].sleek-range::-webkit-slider-runnable-track {
+      height: 2px;
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 2px;
+    }
+
+    input[type="range"].sleek-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #ffffff;
+      margin-top: -3.5px;
+    }
+
+    .vol-slider {
+      width: 78px !important;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 900px) {
+      .hide-md { display: none; }
+      .progress-wrap { display: none; }
+      .player-left { width: auto; flex: 1; }
+      .vol-slider { display: none; }
+    }
+
+    @media (max-width: 600px) {
+      .top-nav { padding: 0 14px; }
+      .player-bar { padding: 0 14px; }
+      .nav-group { gap: 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="film-grain"></div>
+  <div class="vignette"></div>
+  <div id="ambient-glow"></div>
+
+  <!-- MINIMALIST TOP BAR -->
+  <header class="top-nav">
+    <div class="nav-group">
+      <button class="nav-item" id="btn-browser">
+        <span class="status-dot"></span>
+        <span>OPEN IN BROWSER</span>
+      </button>
+      <span class="nav-item hide-md" style="color: var(--text-muted); cursor: default;">NEW ALBUM, OUT NOW</span>
+    </div>
+
+    <div class="nav-group">
+      <button class="nav-item" id="btn-releases">RELEASES</button>
+      <button class="nav-item hide-md" id="btn-artists">ARTISTS</button>
+      <button class="nav-item hide-md" id="btn-label">LABEL</button>
+      <button class="nav-pill-btn" id="btn-rig">3D RIG</button>
+    </div>
+  </header>
+
+  <!-- 3D STAGE -->
+  <main id="stage" aria-label="3D Closed Ring Music Album Showcase">
+    <div id="camera-rig">
+      <div id="ring-assembly">
+        <!-- 14 Album Cards injected here -->
+      </div>
+    </div>
+  </main>
+
+  <!-- COMPACT FLOATING 3D RIG PANEL -->
+  <section id="rig-hud" class="rig-hud hidden-panel" aria-label="3D Rig Controls">
+    <div class="rig-header">
+      <span class="rig-title">3D RING RIG</span>
+      <button id="rig-reset" class="rig-reset">RESET</button>
+    </div>
+
+    <div class="rig-row">
+      <div class="rig-label-row">
+        <span>TILT Z (BOTTOM-LEFT)</span>
+        <span id="val-tilt-z" class="rig-val">-4.5°</span>
+      </div>
+      <input id="ctrl-tilt-z" type="range" min="-15" max="15" step="0.5" value="-4.5" class="sleek-range" />
+    </div>
+
+    <div class="rig-row">
+      <div class="rig-label-row">
+        <span>PITCH X</span>
+        <span id="val-pitch-x" class="rig-val">-5.0°</span>
+      </div>
+      <input id="ctrl-pitch-x" type="range" min="-20" max="20" step="0.5" value="-5" class="sleek-range" />
+    </div>
+
+    <div class="rig-row">
+      <div class="rig-label-row">
+        <span>RING RADIUS</span>
+        <span id="val-radius" class="rig-val">880px</span>
+      </div>
+      <input id="ctrl-radius" type="range" min="640" max="1150" step="10" value="880" class="sleek-range" />
+    </div>
+
+    <div class="rig-row">
+      <div class="rig-label-row">
+        <span>PERSPECTIVE</span>
+        <span id="val-persp" class="rig-val">1200px</span>
+      </div>
+      <input id="ctrl-persp" type="range" min="750" max="2000" step="20" value="1200" class="sleek-range" />
+    </div>
+
+    <div class="rig-row">
+      <div class="rig-label-row">
+        <span>SCROLL / SPIN SPEED</span>
+        <span id="val-speed" class="rig-val">1.0x</span>
+      </div>
+      <input id="ctrl-speed" type="range" min="0.5" max="2.5" step="0.1" value="1.0" class="sleek-range" />
+    </div>
+
+    <div class="rig-row">
+      <div class="rig-label-row">
+        <span>BACK-SIDE VISIBILITY</span>
+        <span id="val-back-vis" class="rig-val">55%</span>
+      </div>
+      <input id="ctrl-back-vis" type="range" min="0.1" max="1.0" step="0.05" value="0.55" class="sleek-range" />
+    </div>
+  </section>
+
+  <!-- SLIDE-OVER RELEASES DRAWER -->
+  <aside id="drawer" class="drawer closed" aria-label="Releases Catalog">
+    <div class="drawer-header">
+      <span class="drawer-title">RELEASES // 14 ARCHIVES</span>
+      <button id="drawer-close" class="icon-btn" aria-label="Close Releases">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <div id="drawer-list" class="drawer-list"></div>
+  </aside>
+
+  <!-- BOTTOM PERSISTENT AUDIO PLAYER BAR -->
+  <footer class="player-bar">
+    <div class="player-left">
+      <div class="player-thumb-wrap">
+        <img id="player-thumb" src="" alt="Active track cover" />
+      </div>
+      <div class="player-meta">
+        <div id="player-title" class="player-title">CHROME PULSE</div>
+        <div id="player-artist" class="player-artist">KIRA VEX // VOID REC</div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="transport">
+        <button id="btn-prev" class="icon-btn" title="Previous Track" aria-label="Previous Track">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="19 20 9 12 19 4 19 20"></polygon>
+            <rect x="5" y="4" width="2.2" height="16"></rect>
+          </svg>
+        </button>
+
+        <button id="btn-play" class="play-btn-main" title="Play / Pause" aria-label="Play or Pause">
+          <svg id="icon-play" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <svg id="icon-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="hidden">
+            <rect x="5" y="4" width="4.5" height="16"></rect>
+            <rect x="14.5" y="4" width="4.5" height="16"></rect>
+          </svg>
+        </button>
+
+        <button id="btn-next" class="icon-btn" title="Next Track" aria-label="Next Track">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5 4 15 12 5 20 5 4"></polygon>
+            <rect x="16.8" y="4" width="2.2" height="16"></rect>
+          </svg>
+        </button>
+      </div>
+
+      <div class="progress-wrap">
+        <span id="time-current" class="time-label right">0:00</span>
+        <div id="progress-bar" class="progress-bar">
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+          <div id="progress-knob" class="progress-knob"></div>
+        </div>
+        <span id="time-total" class="time-label">3:12</span>
+      </div>
+    </div>
+
+    <div class="player-right">
+      <button id="btn-mute" class="icon-btn" title="Mute / Unmute" aria-label="Mute">
+        <svg id="icon-vol-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="icon-vol-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="hidden">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+      <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.72" class="sleek-range vol-slider" aria-label="Volume" />
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. 14-ALBUM CATALOG & WEB AUDIO SYNTHESIS PROFILES
+     * =========================================================================
+     */
+    const ALBUMS = [
+      { id: 0,  code: '01', title: 'CHROME PULSE',     artist: 'KIRA VEX // VOID REC',   duration: 192, accent: '#c026d3', bpm: 118, scale: [220, 261.63, 293.66, 329.63, 392, 440],     bass: [55, 55, 65.41, 49],       chord: [220, 261.63, 329.63], wave: 'sawtooth', cutoff: 1400, style: 'synthwave' },
+      { id: 1,  code: '02', title: 'C4 EXPLOSIVE',     artist: 'SEMTEX // BRUTAL',       duration: 214, accent: '#e11d48', bpm: 132, scale: [146.83, 155.56, 174.61, 220, 233.08, 293.66], bass: [73.42, 73.42, 77.78, 65.41], chord: [146.83, 220, 293.66], wave: 'square',   cutoff: 1750, style: 'industrial' },
+      { id: 2,  code: '03', title: '303 ACID LINE',    artist: 'TB-UNIT // SECTOR 03',   duration: 204, accent: '#a1a1aa', bpm: 136, scale: [130.81, 155.56, 174.61, 196, 233.08, 261.63], bass: [65.41, 65.41, 77.78, 58.27], chord: [130.81, 196, 261.63], wave: 'sawtooth', cutoff: 1950, style: 'techno' },
+      { id: 3,  code: '04', title: 'MIDNIGHT DRIFT',   artist: 'AQUA ZERO // SUB-0',     duration: 246, accent: '#06b6d4', bpm: 96,  scale: [196, 233.08, 261.63, 293.66, 349.23, 392],   bass: [49, 58.27, 65.41, 58.27], chord: [196, 233.08, 293.66], wave: 'triangle', cutoff: 920,  style: 'ambient' },
+      { id: 4,  code: '05', title: 'HARDCORE VOL. 1',  artist: 'VORTEX // ARCHIVE',      duration: 184, accent: '#6366f1', bpm: 138, scale: [220, 233.08, 261.63, 293.66, 329.63, 440],   bass: [55, 55, 58.27, 65.41],    chord: [220, 261.63, 329.63], wave: 'sawtooth', cutoff: 2100, style: 'hardcore' },
+      { id: 5,  code: '06', title: 'RED LINE EXPRESS', artist: 'METRO 09 // NIGHT',      duration: 208, accent: '#ef4444', bpm: 126, scale: [164.81, 196, 220, 246.94, 293.66, 329.63],   bass: [41.2, 41.2, 49, 55],      chord: [164.81, 196, 246.94], wave: 'sawtooth', cutoff: 1550, style: 'breakbeat' },
+      { id: 6,  code: '07', title: 'LIQUID METAL',     artist: 'CHROMATIX // LAB-9',     duration: 228, accent: '#94a3b8', bpm: 124, scale: [246.94, 293.66, 329.63, 369.99, 440, 493.88], bass: [61.74, 61.74, 73.42, 82.41], chord: [246.94, 293.66, 369.99], wave: 'sawtooth', cutoff: 1650, style: 'techno' },
+      { id: 7,  code: '08', title: 'PHANTOM VEIL',     artist: 'NULLED // MONOLITH',     duration: 262, accent: '#a1a1aa', bpm: 88,  scale: [164.81, 196, 220, 246.94, 293.66, 329.63],   bass: [41.2, 49, 55, 49],        chord: [164.81, 196, 246.94], wave: 'triangle', cutoff: 720,  style: 'ambient' },
+      { id: 8,  code: '09', title: 'NOIR ARCHIVE',     artist: 'SOLIS // ATELIER 07',    duration: 205, accent: '#d97706', bpm: 104, scale: [174.61, 207.65, 233.08, 261.63, 311.13, 349.23], bass: [43.65, 43.65, 51.91, 58.27], chord: [174.61, 207.65, 261.63], wave: 'sine', cutoff: 860, style: 'dub' },
+      { id: 9,  code: '10', title: 'DUOTONE ECHO',     artist: 'MIRA K // EDITION 09',   duration: 218, accent: '#e4e4e7', bpm: 112, scale: [185, 220, 246.94, 277.18, 329.63, 369.99],   bass: [46.25, 46.25, 55, 61.74], chord: [185, 220, 277.18],    wave: 'triangle', cutoff: 1180, style: 'dub' },
+      { id: 10, code: '11', title: 'BRUTAL CONCRETE',  artist: 'KRAFT // BLOCK-11',      duration: 210, accent: '#71717a', bpm: 130, scale: [146.83, 164.81, 196, 220, 261.63, 293.66],   bass: [36.71, 36.71, 43.65, 49], chord: [146.83, 196, 220],    wave: 'square',   cutoff: 1320, style: 'industrial' },
+      { id: 11, code: '12', title: 'SOLARIS VOID',     artist: 'HELIO // ECLIPSE',       duration: 234, accent: '#f97316', bpm: 110, scale: [146.83, 174.61, 220, 261.63, 293.66, 349.23], bass: [36.71, 43.65, 55, 49],    chord: [146.83, 220, 261.63], wave: 'sawtooth', cutoff: 1050, style: 'synthwave' },
+      { id: 12, code: '13', title: 'SUBZERO STATIC',   artist: 'GLACIER // GRID-13',     duration: 198, accent: '#38bdf8', bpm: 128, scale: [261.63, 311.13, 349.23, 392, 466.16, 523.25], bass: [65.41, 65.41, 77.78, 58.27], chord: [261.63, 311.13, 392], wave: 'square', cutoff: 1500, style: 'techno' },
+      { id: 13, code: '14', title: 'VELVET FREQUENCY', artist: 'CRIMSON // WAVE-14',     duration: 242, accent: '#be123c', bpm: 100, scale: [130.81, 155.56, 196, 233.08, 261.63, 311.13], bass: [32.7, 38.89, 49, 43.65],  chord: [130.81, 155.56, 196], wave: 'triangle', cutoff: 980,  style: 'dub' }
+    ];
+
+    /**
+     * =========================================================================
+     * 2. 14 PROCEDURAL HTML5 CANVAS ALBUM ARTWORKS (ZERO EXTERNAL DEPENDENCIES)
+     * =========================================================================
+     */
+    function addGrain(ctx, s, amount = 18) {
+      const img = ctx.getImageData(0, 0, s, s);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const n = (Math.random() - 0.5) * amount;
+        d[i] = Math.min(255, Math.max(0, d[i] + n));
+        d[i+1] = Math.min(255, Math.max(0, d[i+1] + n));
+        d[i+2] = Math.min(255, Math.max(0, d[i+2] + n));
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+
+    function generateArtwork(idx) {
+      const S = 512;
+      const c = document.createElement('canvas');
+      c.width = S;
+      c.height = S;
+      const ctx = c.getContext('2d');
+
+      if (idx === 0) {
+        // 01. CHROME PULSE — Metallic chrome lips / iridescent magenta-cyan
+        ctx.fillStyle = '#050507';
+        ctx.fillRect(0, 0, S, S);
+        const aura = ctx.createRadialGradient(S*0.5, S*0.48, 16, S*0.5, S*0.48, 220);
+        aura.addColorStop(0, 'rgba(192,38,211,0.42)');
+        aura.addColorStop(0.55, 'rgba(6,182,212,0.18)');
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, S, S);
+        for (let i = 0; i < 16; i++) {
+          const t = i / 15;
+          ctx.save();
+          ctx.translate(S/2, S*0.47);
+          const sc = 1 - t * 0.42;
+          ctx.scale(sc, sc * (0.92 + Math.sin(t * Math.PI) * 0.12));
+          ctx.beginPath();
+          ctx.moveTo(-170, 0);
+          ctx.bezierCurveTo(-120, -90, -45, -110, 0, -54);
+          ctx.bezierCurveTo(45, -110, 120, -90, 170, 0);
+          ctx.bezierCurveTo(118, 102, -118, 102, -170, 0);
+          ctx.closePath();
+          const g = ctx.createLinearGradient(-160, -80, 160, 90);
+          g.addColorStop(0, '#f0abfc');
+          g.addColorStop(0.3, '#22d3ee');
+          g.addColorStop(0.55, '#09090b');
+          g.addColorStop(0.8, '#e879f9');
+          g.addColorStop(1, '#67e8f9');
+          ctx.strokeStyle = g;
+          ctx.lineWidth = 4 - t * 1.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (idx === 1) {
+        // 02. C4 EXPLOSIVE — Tactical red/white hazard tape & bold type
+        ctx.fillStyle = '#0d0d0f';
+        ctx.fillRect(0, 0, S, S);
+        ctx.save();
+        ctx.translate(S/2, S/2);
+        ctx.rotate(-0.46);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(-340, -125, 680, 172);
+        ctx.fillStyle = '#f4f4f5';
+        ctx.fillRect(-340, 62, 680, 58);
+        ctx.fillStyle = '#09090b';
+        for (let x = -340; x < 340; x += 40) ctx.fillRect(x, 62, 18, 58);
+        ctx.font = '900 86px sans-serif';
+        ctx.fillText('EXPLOSIVE', -245, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 32px monospace';
+        ctx.fillText('C4 // SEMTEX', -220, -72);
+        ctx.restore();
+      } else if (idx === 2) {
+        // 03. 303 ACID LINE — Stark distressed "303" typography
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, S, S);
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        for (let y = 0; y < S; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke(); }
+        ctx.fillStyle = '#e4e4e7';
+        ctx.font = '900 198px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('303', S/2, S*0.47);
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(40, S*0.45, S - 80, 12);
+        ctx.fillStyle = '#71717a';
+        ctx.font = '600 18px monospace';
+        ctx.fillText('ANALOG BASSLINE // ARCHIVE', S/2, S*0.72);
+      } else if (idx === 3) {
+        // 04. MIDNIGHT DRIFT — Cyan underwater backlit silhouette
+        const bg = ctx.createLinearGradient(0, 0, 0, S);
+        bg.addColorStop(0, '#042f2e');
+        bg.addColorStop(0.5, '#0e7490');
+        bg.addColorStop(1, '#020617');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, S, S);
+        const orb = ctx.createRadialGradient(S*0.5, S*0.36, 12, S*0.5, S*0.36, 210);
+        orb.addColorStop(0, 'rgba(165,243,252,0.92)');
+        orb.addColorStop(0.35, 'rgba(34,211,238,0.42)');
+        orb.addColorStop(1, 'rgba(8,51,68,0)');
+        ctx.fillStyle = orb;
+        ctx.fillRect(0, 0, S, S);
+        ctx.fillStyle = '#020617';
+        ctx.beginPath();
+        ctx.moveTo(0, S);
+        ctx.lineTo(0, S*0.64);
+        ctx.quadraticCurveTo(S*0.5, S*0.54, S, S*0.62);
+        ctx.lineTo(S, S);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(S*0.5, S*0.44, 30, 0, Math.PI*2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(S*0.36, S*0.68);
+        ctx.quadraticCurveTo(S*0.5, S*0.44, S*0.64, S*0.68);
+        ctx.fill();
+      } else if (idx === 4) {
+        // 05. HARDCORE VOL. 1 — Stark B&W laser beams & lightning
+        ctx.fillStyle = '#060608';
+        ctx.fillRect(0, 0, S, S);
+        for (let i = 0; i < 7; i++) {
+          ctx.save();
+          ctx.translate(60 + i * 74, -30);
+          ctx.rotate(0.4);
+          const sh = ctx.createLinearGradient(0, 0, 0, 620);
+          sh.addColorStop(0, 'rgba(255,255,255,0.34)');
+          sh.addColorStop(0.55, 'rgba(129,140,248,0.12)');
+          sh.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = sh;
+          ctx.fillRect(0, 0, 20 + (i % 3) * 10, 620);
+          ctx.restore();
+        }
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(320, 50); ctx.lineTo(240, 190); ctx.lineTo(285, 210); ctx.lineTo(190, 380);
+        ctx.stroke();
+      } else if (idx === 5) {
+        // 06. RED LINE EXPRESS — Motion-blurred red double-decker night bus
+        ctx.fillStyle = '#070709';
+        ctx.fillRect(0, 0, S, S);
+        for (let y = 90; y < 410; y += 14) {
+          const w = 180 + Math.random() * 260;
+          const x = Math.random() * 140;
+          const g = ctx.createLinearGradient(x, y, x + w, y);
+          g.addColorStop(0, 'rgba(239,68,68,0)');
+          g.addColorStop(0.5, y % 28 === 0 ? 'rgba(239,68,68,0.75)' : 'rgba(255,255,255,0.32)');
+          g.addColorStop(1, 'rgba(239,68,68,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(x, y, w, 5);
+        }
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(150, 140, 210, 200);
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(166, 158, 178, 66);
+        ctx.fillRect(166, 240, 178, 56);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(168, 312, 34, 14);
+        ctx.fillRect(308, 312, 34, 14);
+      } else if (idx === 6) {
+        // 07. LIQUID METAL — Sculptural chrome abstract torus
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, S, S);
+        ctx.save();
+        ctx.translate(S/2, S*0.48);
+        for (let i = 0; i < 84; i++) {
+          const a = (i / 84) * Math.PI * 2;
+          const x = Math.cos(a) * 100 + Math.sin(a * 2) * 28;
+          const y = Math.sin(a) * 88 + Math.cos(a * 3) * 22;
+          const r = 36 + Math.sin(a * 3) * 13;
+          const sp = ctx.createRadialGradient(x - r*0.35, y - r*0.35, 2, x, y, r);
+          sp.addColorStop(0, '#ffffff');
+          sp.addColorStop(0.28, '#a1a1aa');
+          sp.addColorStop(0.65, '#27272a');
+          sp.addColorStop(1, '#09090b');
+          ctx.fillStyle = sp;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI*2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (idx === 7) {
+        // 08. PHANTOM VEIL — Ethereal draped monochrome figure
+        ctx.fillStyle = '#040405';
+        ctx.fillRect(0, 0, S, S);
+        const rim = ctx.createRadialGradient(S*0.5, S*0.42, 10, S*0.5, S*0.44, 210);
+        rim.addColorStop(0, 'rgba(255,255,255,0.24)');
+        rim.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rim;
+        ctx.fillRect(0, 0, S, S);
+        for (let i = -5; i <= 5; i++) {
+          const off = i * 20;
+          const gr = ctx.createLinearGradient(S/2 + off - 24, 100, S/2 + off + 24, 460);
+          gr.addColorStop(0, 'rgba(255,255,255,0)');
+          gr.addColorStop(0.32, `rgba(225,225,230,${0.28 - Math.abs(i)*0.035})`);
+          gr.addColorStop(0.75, 'rgba(18,18,22,0.88)');
+          gr.addColorStop(1, '#040405');
+          ctx.fillStyle = gr;
+          ctx.beginPath();
+          ctx.moveTo(S/2 + off*0.35, 110 + Math.abs(i)*6);
+          ctx.bezierCurveTo(S/2 + off*1.4, 230, S/2 + off*1.8, 350, S/2 + off*2.2, 470);
+          ctx.lineTo(S/2 + off*2.2 + 28, 470);
+          ctx.bezierCurveTo(S/2 + off*1.6 + 16, 340, S/2 + off*1.2 + 10, 220, S/2 + off*0.35 + 8, 110 + Math.abs(i)*6);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (idx === 8) {
+        // 09. NOIR ARCHIVE — Warm amber & shadow portrait editorial
+        ctx.fillStyle = '#0c0805';
+        ctx.fillRect(0, 0, S, S);
+        const beam = ctx.createRadialGradient(S*0.52, S*0.36, 10, S*0.52, S*0.44, 280);
+        beam.addColorStop(0, 'rgba(251,191,36,0.68)');
+        beam.addColorStop(0.4, 'rgba(180,83,9,0.34)');
+        beam.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(0, 0, S, S);
+        ctx.fillStyle = 'rgba(5,3,2,0.75)';
+        for (let x = 32; x < S; x += 56) ctx.fillRect(x, 0, 22, S);
+        ctx.strokeStyle = 'rgba(251,191,36,0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(105, 95, 302, 302);
+      } else if (idx === 9) {
+        // 10. DUOTONE ECHO — High-contrast monochrome portrait with sunglasses bar
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, S, S);
+        ctx.fillStyle = '#e4e4e7';
+        ctx.beginPath(); ctx.arc(S*0.5, S*0.45, 140, -Math.PI*0.5, Math.PI*0.5); ctx.fill();
+        ctx.fillStyle = '#27272a';
+        ctx.beginPath(); ctx.arc(S*0.5, S*0.45, 140, Math.PI*0.5, Math.PI*1.5); ctx.fill();
+        ctx.fillStyle = '#050505';
+        ctx.fillRect(140, 195, 232, 46);
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(150, 203, 96, 30);
+        ctx.strokeRect(266, 203, 96, 30);
+        for (let r = 70; r <= 220; r += 34) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.beginPath(); ctx.arc(S*0.5, S*0.45, r, 0, Math.PI*2); ctx.stroke();
+        }
+      } else if (idx === 10) {
+        // 11. BRUTAL CONCRETE — Brutalist architectural monolith blocks
+        ctx.fillStyle = '#111113';
+        ctx.fillRect(0, 0, S, S);
+        for (let i = 0; i < 6; i++) {
+          const w = 80 + i * 32;
+          const h = 380 - i * 38;
+          ctx.fillStyle = i % 2 === 0 ? '#27272a' : '#18181b';
+          ctx.fillRect(60 + i * 48, S - h, w, h);
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.strokeRect(60 + i * 48, S - h, w, h);
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(0, 110, S, 2);
+      } else if (idx === 11) {
+        // 12. SOLARIS VOID — Eclipse ring with burnt orange corona
+        ctx.fillStyle = '#050404';
+        ctx.fillRect(0, 0, S, S);
+        const cor = ctx.createRadialGradient(S/2, S*0.46, 86, S/2, S*0.46, 210);
+        cor.addColorStop(0, '#fff7ed');
+        cor.addColorStop(0.18, '#f97316');
+        cor.addColorStop(0.55, 'rgba(154,52,18,0.28)');
+        cor.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = cor;
+        ctx.fillRect(0, 0, S, S);
+        ctx.fillStyle = '#050404';
+        ctx.beginPath();
+        ctx.arc(S/2, S*0.46, 92, 0, Math.PI*2);
+        ctx.fill();
+      } else if (idx === 12) {
+        // 13. SUBZERO STATIC — Icy blue-white brutalist glitch grid
+        ctx.fillStyle = '#030712';
+        ctx.fillRect(0, 0, S, S);
+        ctx.strokeStyle = 'rgba(56,189,248,0.28)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < S; i += 32) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(S, i); ctx.stroke();
+        }
+        for (let k = 0; k < 22; k++) {
+          ctx.fillStyle = k % 3 === 0 ? 'rgba(224,242,254,0.85)' : 'rgba(56,189,248,0.45)';
+          ctx.fillRect(Math.random()*380, Math.random()*420, 40 + Math.random()*110, 6 + Math.random()*18);
+        }
+      } else {
+        // 14. VELVET FREQUENCY — Deep crimson soundwave interference
+        ctx.fillStyle = '#090305';
+        ctx.fillRect(0, 0, S, S);
+        for (let w = 0; w < 26; w++) {
+          ctx.beginPath();
+          const yBase = 110 + w * 11;
+          for (let x = 0; x <= S; x += 8) {
+            const amp = Math.sin((x / S) * Math.PI) * 34;
+            const y = yBase + Math.sin(x * 0.03 + w * 0.45) * amp;
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = `rgba(225,29,72,${0.18 + (w/26)*0.55})`;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+      }
+
+      addGrain(ctx, S, 18);
+      const colorUrl = c.toDataURL('image/png');
+
+      // Pre-bake monochrome grayscale canvas once at startup (eliminates runtime CSS filter lag)
+      const gCanvas = document.createElement('canvas');
+      gCanvas.width = S;
+      gCanvas.height = S;
+      const gCtx = gCanvas.getContext('2d');
+      gCtx.drawImage(c, 0, 0);
+      const imgData = gCtx.getImageData(0, 0, S, S);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        d[i] = d[i + 1] = d[i + 2] = lum;
+      }
+      gCtx.putImageData(imgData, 0, 0);
+      const grayUrl = gCanvas.toDataURL('image/png');
+
+      return { color: colorUrl, gray: grayUrl };
+    }
+
+    const ARTWORKS = ALBUMS.map((_, i) => generateArtwork(i));
+
+    /**
+     * =========================================================================
+     * 3. BUILT-IN WEB AUDIO API SYNTHESIZER ENGINE
+     * =========================================================================
+     */
+    class SynthEngine {
+      constructor() {
+        this.ctx = null;
+        this.master = null;
+        this.isPlaying = false;
+        this.trackIndex = 0;
+        this.currentTime = 0;
+        this.volume = 0.72;
+        this.muted = false;
+        this.step = 0;
+        this.timer = null;
+        this.pulse = 0;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AC();
+          this.master = this.ctx.createGain();
+          this.master.gain.value = this.muted ? 0 : this.volume * 0.34;
+          this.master.connect(this.ctx.destination);
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+
+      setVolume(v) {
+        this.volume = v;
+        if (this.master && this.ctx) {
+          this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.34, this.ctx.currentTime, 0.03);
+        }
+      }
+
+      setMuted(m) {
+        this.muted = m;
+        this.setVolume(this.volume);
+      }
+
+      play(idx, reset = false) {
+        this.init();
+        if (this.trackIndex !== idx || reset) {
+          this.trackIndex = idx;
+          this.currentTime = 0;
+          this.step = 0;
+        }
+        this.isPlaying = true;
+        this.startLoop();
+      }
+
+      pause() {
+        this.isPlaying = false;
+        if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      }
+
+      seek(sec) {
+        const t = ALBUMS[this.trackIndex];
+        this.currentTime = Math.max(0, Math.min(t.duration, sec));
+      }
+
+      startLoop() {
+        if (this.timer) clearInterval(this.timer);
+        const tr = ALBUMS[this.trackIndex];
+        const stepMs = (60 / tr.bpm / 2) * 1000;
+
+        const tick = () => {
+          if (!this.isPlaying || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const s = this.step;
+
+          const kickHit = (tr.style === 'techno' || tr.style === 'hardcore' || tr.style === 'industrial')
+            ? (s % 2 === 0)
+            : (s % 4 === 0);
+
+          if (kickHit) {
+            this.kick(now, tr.style === 'ambient' ? 0.32 : 0.72);
+            this.pulse = 1.0;
+          }
+          if (s % 2 === 0) {
+            const bf = tr.bass[Math.floor(s / 4) % tr.bass.length];
+            this.bass(now, bf, (stepMs / 1000) * 1.6, tr.cutoff * 0.55);
+          }
+          if (s % 2 === 1 || tr.style === 'synthwave' || tr.style === 'techno') {
+            const nf = tr.scale[(s * 3 + Math.floor(s / 8)) % tr.scale.length];
+            this.arp(now, nf, (stepMs / 1000) * 0.85, tr.wave, tr.cutoff);
+          }
+          if (s % 8 === 0) {
+            this.pad(now, tr.chord, (stepMs / 1000) * 7.5, tr.cutoff * 0.68);
+          }
+          this.step++;
+        };
+
+        tick();
+        this.timer = setInterval(tick, stepMs);
+      }
+
+      kick(now, amt) {
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(124, now);
+        o.frequency.exponentialRampToValueAtTime(36, now + 0.14);
+        g.gain.setValueAtTime(amt, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        o.connect(g); g.connect(this.master);
+        o.start(now); o.stop(now + 0.24);
+      }
+
+      bass(now, f, dur, cut) {
+        const o = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, now);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(cut, now);
+        flt.frequency.exponentialRampToValueAtTime(130, now + dur);
+        g.gain.setValueAtTime(0.3, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        o.connect(flt); flt.connect(g); g.connect(this.master);
+        o.start(now); o.stop(now + dur + 0.02);
+      }
+
+      arp(now, f, dur, wave, cut) {
+        const o = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        o.type = wave;
+        o.frequency.setValueAtTime(f, now);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(cut, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.13, now + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        o.connect(flt); flt.connect(g); g.connect(this.master);
+        o.start(now); o.stop(now + dur + 0.02);
+      }
+
+      pad(now, chord, dur, cut) {
+        chord.forEach(f => {
+          const o = this.ctx.createOscillator();
+          const flt = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          o.type = 'triangle';
+          o.frequency.setValueAtTime(f, now);
+          flt.type = 'lowpass';
+          flt.frequency.setValueAtTime(cut, now);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.065, now + dur * 0.35);
+          g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          o.connect(flt); flt.connect(g); g.connect(this.master);
+          o.start(now); o.stop(now + dur + 0.04);
+        });
+      }
+    }
+
+    const synth = new SynthEngine();
+
+    /**
+     * =========================================================================
+     * 4. 3D CLOSED RING ENGINE — GPU PARENT ROTATION & DELTA-TIME PHYSICS
+     * =========================================================================
+     */
+    const stage = document.getElementById('stage');
+    const cameraRig = document.getElementById('camera-rig');
+    const ringAssembly = document.getElementById('ring-assembly');
+    const ambientGlow = document.getElementById('ambient-glow');
+
+    const N = ALBUMS.length;      // 14 albums
+    const STEP_DEG = 360 / N;     // ~25.714° per album
+
+    // Default 3D Rig Configuration matching the reference video
+    const rigConfig = {
+      tiltZ: -4.5,         // Slopes subtly upward toward top-right (down toward bottom-left)
+      pitchX: -5.0,        // Subtle perspective pitch
+      radius: 880,         // Closed 3D cylinder radius (~880px)
+      perspective: 1200,   // Stage perspective depth
+      speedMult: 1.0,      // Scroll / spin speed multiplier (0.5x - 2.5x)
+      backVis: 0.55        // Opposite-side card opacity seen through the gaps
+    };
+
+    // High-Speed Angular Physics State (in degrees)
+    let currentAngle = 0;      // Current ring rotation in degrees
+    let angularVel = 0;        // Angular velocity in deg/sec
+    let targetAngle = null;    // Non-null when zipping to a clicked card or arrow key
+    let activeIndex = 0;
+    let playingIndex = 0;
+    let lastWheelTime = 0;
+
+    // Gentle Pointer Parallax Look-Around State
+    let ptrX = 0, ptrY = 0;
+    let camRotX = rigConfig.pitchX;
+    let camRotY = 0;
+    let camRotZ = rigConfig.tiltZ;
+    let camPullZ = 0;
+
+    // Interaction & Rolling Velocity Buffer State
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartAngle = 0;
+    let didDrag = false;
+    let ptrSamples = []; // { t, x } over last ~80ms for silky flick velocity
+
+    function mod(n, m) { return ((n % m) + m) % m; }
+
+    function applyCardSize() {
+      const responsiveMax = Math.min(300, window.innerWidth * 0.62);
+      document.documentElement.style.setProperty('--card-size', `${responsiveMax}px`);
+    }
+
+    // Build 14 Album Cards inside #ring-assembly with pre-baked gray + color layers
+    const cardNodes = ALBUMS.map((alb, i) => {
+      const card = document.createElement('div');
+      card.className = 'album-card';
+      card.innerHTML = `
+        <div class="card-media">
+          <img class="card-img-gray" src="${ARTWORKS[i].gray}" alt="${alb.title}" draggable="false" />
+          <img class="card-img-color" src="${ARTWORKS[i].color}" alt="" draggable="false" />
+          <div class="card-dim"></div>
+          <div class="card-scrim"></div>
+        </div>
+        <button class="play-reticle" aria-label="Play ${alb.title}">
+          <svg class="reticle-ring" viewBox="0 0 72 72" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="1.4" stroke-linecap="round">
+            <path d="M 16 8 A 30 30 0 0 0 8 16" />
+            <path d="M 56 8 A 30 30 0 0 1 64 16" />
+            <path d="M 16 64 A 30 30 0 0 1 8 56" />
+            <path d="M 56 64 A 30 30 0 0 0 64 56" />
+          </svg>
+          <div class="reticle-core">
+            <svg class="r-play" width="13" height="13" viewBox="0 0 24 24" fill="#fff" style="margin-left:2px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            <svg class="r-pause hidden" width="13" height="13" viewBox="0 0 24 24" fill="#fff"><rect x="5" y="4" width="4.5" height="16"></rect><rect x="14.5" y="4" width="4.5" height="16"></rect></svg>
+          </div>
+        </button>
+        <div class="card-meta-3d">
+          <div class="card-code">
+            <span>${alb.code}</span>
+          </div>
+          <div class="card-title">${alb.title}</div>
+          <div class="card-artist">${alb.artist}</div>
+        </div>
+      `;
+
+      card.addEventListener('click', () => {
+        if (didDrag) return;
+        if (i === activeIndex) {
+          togglePlay(i);
+        } else {
+          jumpToTrack(i, false);
+        }
+      });
+
+      ringAssembly.appendChild(card);
+      return {
+        el: card,
+        colorImg: card.querySelector('.card-img-color'),
+        dimEl: card.querySelector('.card-dim'),
+        reticle: card.querySelector('.play-reticle'),
+        reticleCore: card.querySelector('.reticle-core'),
+        rPlay: card.querySelector('.r-play'),
+        rPause: card.querySelector('.r-pause'),
+        // Cached style values to skip redundant DOM writes
+        lastOpacity: -1,
+        lastColorOp: -1,
+        lastDimOp: -1,
+        lastActive: false,
+        lastPointer: true
+      };
+    });
+
+    // GPU-Only: Assign static 3D transforms to all 14 cards ONCE (and only when radius changes)
+    function layoutStaticRingCards() {
+      const R = rigConfig.radius;
+      for (let i = 0; i < N; i++) {
+        const cardAngle = i * STEP_DEG;
+        cardNodes[i].el.style.transform =
+          `translate3d(-50%, -50%, 0) rotateY(${cardAngle.toFixed(3)}deg) translateZ(${R}px)`;
+      }
+    }
+
+    function jumpToTrack(idx, autoPlay = false) {
+      const curSlot = Math.round(currentAngle / STEP_DEG);
+      let deltaSlots = idx - mod(curSlot, N);
+      if (deltaSlots > N / 2) deltaSlots -= N;
+      if (deltaSlots < -N / 2) deltaSlots += N;
+      targetAngle = (curSlot + deltaSlots) * STEP_DEG;
+      angularVel = 0;
+      if (autoPlay) togglePlay(idx);
+    }
+
+    /**
+     * =========================================================================
+     * 5. PLAYER UI, 3D RIG PANEL & RELEASES DRAWER
+     * =========================================================================
+     */
+    const playerThumb = document.getElementById('player-thumb');
+    const playerTitle = document.getElementById('player-title');
+    const playerArtist = document.getElementById('player-artist');
+    const btnPlay = document.getElementById('btn-play');
+    const iconPlay = document.getElementById('icon-play');
+    const iconPause = document.getElementById('icon-pause');
+    const btnPrev = document.getElementById('btn-prev');
+    const btnNext = document.getElementById('btn-next');
+    const timeCurEl = document.getElementById('time-current');
+    const timeTotEl = document.getElementById('time-total');
+    const progressBar = document.getElementById('progress-bar');
+    const progressFill = document.getElementById('progress-fill');
+    const progressKnob = document.getElementById('progress-knob');
+    const btnMute = document.getElementById('btn-mute');
+    const iconVolOn = document.getElementById('icon-vol-on');
+    const iconVolOff = document.getElementById('icon-vol-off');
+    const volSlider = document.getElementById('volume-slider');
+
+    function fmtTime(sec) {
+      const s = Math.floor(sec);
+      return `${Math.floor(s / 60)}:${(s % 60 < 10 ? '0' : '')}${s % 60}`;
+    }
+
+    function syncPlayerUI() {
+      const tr = ALBUMS[playingIndex];
+      playerThumb.src = ARTWORKS[playingIndex].color;
+      playerTitle.textContent = tr.title;
+      playerArtist.textContent = tr.artist;
+      timeTotEl.textContent = fmtTime(tr.duration);
+
+      iconPlay.classList.toggle('hidden', synth.isPlaying);
+      iconPause.classList.toggle('hidden', !synth.isPlaying);
+
+      cardNodes.forEach((node, i) => {
+        const isOn = synth.isPlaying && playingIndex === i;
+        node.reticle.classList.toggle('is-playing', isOn);
+        node.rPlay.classList.toggle('hidden', isOn);
+        node.rPause.classList.toggle('hidden', !isOn);
+        if (!isOn) node.reticleCore.style.transform = '';
+      });
+
+      renderTracklist();
+    }
+
+    function togglePlay(idx) {
+      if (synth.isPlaying && playingIndex === idx) {
+        synth.pause();
+      } else {
+        const isNew = playingIndex !== idx;
+        playingIndex = idx;
+        synth.play(idx, isNew);
+      }
+      syncPlayerUI();
+    }
+
+    btnPlay.addEventListener('click', () => togglePlay(activeIndex));
+    btnPrev.addEventListener('click', () => {
+      const base = targetAngle !== null ? Math.round(targetAngle / STEP_DEG) : Math.round(currentAngle / STEP_DEG);
+      targetAngle = (base - 1) * STEP_DEG;
+      playingIndex = mod(base - 1, N);
+      if (synth.isPlaying) synth.play(playingIndex, true);
+      syncPlayerUI();
+    });
+    btnNext.addEventListener('click', () => {
+      const base = targetAngle !== null ? Math.round(targetAngle / STEP_DEG) : Math.round(currentAngle / STEP_DEG);
+      targetAngle = (base + 1) * STEP_DEG;
+      playingIndex = mod(base + 1, N);
+      if (synth.isPlaying) synth.play(playingIndex, true);
+      syncPlayerUI();
+    });
+    btnNext.addEventListener('click', () => {
+      targetPos = Math.round(targetPos) + 1;
+      playingIndex = mod(Math.round(targetPos), N);
+      if (synth.isPlaying) synth.play(playingIndex, true);
+      syncPlayerUI();
+    });
+
+    // Progress Scrubbing
+    let isScrubbing = false;
+    function scrub(e) {
+      const r = progressBar.getBoundingClientRect();
+      const x = e.touches ? e.touches[0].clientX : e.clientX;
+      const ratio = Math.max(0, Math.min(1, (x - r.left) / r.width));
+      synth.seek(ratio * ALBUMS[playingIndex].duration);
+      progressFill.style.width = `${ratio * 100}%`;
+      progressKnob.style.left = `${ratio * 100}%`;
+      timeCurEl.textContent = fmtTime(synth.currentTime);
+    }
+    progressBar.addEventListener('mousedown', (e) => { isScrubbing = true; scrub(e); });
+    window.addEventListener('mousemove', (e) => { if (isScrubbing) scrub(e); });
+    window.addEventListener('mouseup', () => { isScrubbing = false; });
+
+    // Volume
+    volSlider.addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      synth.setMuted(v === 0);
+      synth.setVolume(v);
+      iconVolOn.classList.toggle('hidden', v === 0);
+      iconVolOff.classList.toggle('hidden', v > 0);
+    });
+    btnMute.addEventListener('click', () => {
+      const m = !synth.muted;
+      synth.setMuted(m);
+      iconVolOn.classList.toggle('hidden', m);
+      iconVolOff.classList.toggle('hidden', !m);
+    });
+
+    // 3D Rig HUD Controls
+    const rigHud = document.getElementById('rig-hud');
+    const btnRig = document.getElementById('btn-rig');
+    const ctrlTiltZ = document.getElementById('ctrl-tilt-z');
+    const ctrlPitchX = document.getElementById('ctrl-pitch-x');
+    const ctrlRadius = document.getElementById('ctrl-radius');
+    const ctrlPersp = document.getElementById('ctrl-persp');
+    const ctrlSpeed = document.getElementById('ctrl-speed');
+    const ctrlBackVis = document.getElementById('ctrl-back-vis');
+
+    btnRig.addEventListener('click', () => {
+      const hidden = rigHud.classList.toggle('hidden-panel');
+      btnRig.classList.toggle('active', !hidden);
+    });
+
+    ctrlTiltZ.addEventListener('input', (e) => {
+      rigConfig.tiltZ = parseFloat(e.target.value);
+      document.getElementById('val-tilt-z').textContent = `${rigConfig.tiltZ.toFixed(1)}°`;
+    });
+    ctrlPitchX.addEventListener('input', (e) => {
+      rigConfig.pitchX = parseFloat(e.target.value);
+      document.getElementById('val-pitch-x').textContent = `${rigConfig.pitchX.toFixed(1)}°`;
+    });
+    ctrlRadius.addEventListener('input', (e) => {
+      rigConfig.radius = parseFloat(e.target.value);
+      document.getElementById('val-radius').textContent = `${rigConfig.radius}px`;
+      layoutStaticRingCards();
+    });
+    ctrlPersp.addEventListener('input', (e) => {
+      rigConfig.perspective = parseFloat(e.target.value);
+      document.getElementById('val-persp').textContent = `${rigConfig.perspective}px`;
+      stage.style.perspective = `${rigConfig.perspective}px`;
+    });
+    ctrlSpeed.addEventListener('input', (e) => {
+      rigConfig.speedMult = parseFloat(e.target.value);
+      document.getElementById('val-speed').textContent = `${rigConfig.speedMult.toFixed(1)}x`;
+    });
+    ctrlBackVis.addEventListener('input', (e) => {
+      rigConfig.backVis = parseFloat(e.target.value);
+      document.getElementById('val-back-vis').textContent = `${Math.round(rigConfig.backVis * 100)}%`;
+    });
+
+    document.getElementById('rig-reset').addEventListener('click', () => {
+      rigConfig.tiltZ = -4.5;
+      rigConfig.pitchX = -5.0;
+      rigConfig.radius = 880;
+      rigConfig.perspective = 1200;
+      rigConfig.speedMult = 1.0;
+      rigConfig.backVis = 0.55;
+      ctrlTiltZ.value = -4.5;
+      ctrlPitchX.value = -5;
+      ctrlRadius.value = 880;
+      ctrlPersp.value = 1200;
+      ctrlSpeed.value = 1.0;
+      ctrlBackVis.value = 0.55;
+      document.getElementById('val-tilt-z').textContent = '-4.5°';
+      document.getElementById('val-pitch-x').textContent = '-5.0°';
+      document.getElementById('val-radius').textContent = '880px';
+      document.getElementById('val-persp').textContent = '1200px';
+      document.getElementById('val-speed').textContent = '1.0x';
+      document.getElementById('val-back-vis').textContent = '55%';
+      stage.style.perspective = '1200px';
+      layoutStaticRingCards();
+    });
+
+    // Releases Drawer
+    const drawer = document.getElementById('drawer');
+    const drawerList = document.getElementById('drawer-list');
+    const btnReleases = document.getElementById('btn-releases');
+
+    function renderTracklist() {
+      drawerList.innerHTML = ALBUMS.map((alb, i) => {
+        const isCur = playingIndex === i;
+        const isPlaying = isCur && synth.isPlaying;
+        return `
+          <button class="track-row ${isCur ? 'active' : ''}" data-idx="${i}">
+            <img src="${isCur ? ARTWORKS[i].color : ARTWORKS[i].gray}" alt="${alb.title}" style="${isCur ? '' : 'opacity:0.7;'}" />
+            <div class="track-row-info">
+              <div class="track-row-title">${alb.code} — ${alb.title}</div>
+              <div class="track-row-artist">${alb.artist}</div>
+            </div>
+            <div class="track-row-dur">${isPlaying ? '●' : fmtTime(alb.duration)}</div>
+          </button>
+        `;
+      }).join('');
+
+      drawerList.querySelectorAll('.track-row').forEach(row => {
+        row.addEventListener('click', () => {
+          const idx = parseInt(row.dataset.idx, 10);
+          jumpToTrack(idx, true);
+        });
+      });
+    }
+
+    function toggleDrawer() {
+      const closed = drawer.classList.toggle('closed');
+      btnReleases.classList.toggle('active', !closed);
+    }
+
+    btnReleases.addEventListener('click', toggleDrawer);
+    document.getElementById('btn-artists').addEventListener('click', toggleDrawer);
+    document.getElementById('btn-label').addEventListener('click', toggleDrawer);
+    document.getElementById('drawer-close').addEventListener('click', () => {
+      drawer.classList.add('closed');
+      btnReleases.classList.remove('active');
+    });
+
+    /**
+     * =========================================================================
+     * 6. POINTER, TOUCH, WHEEL & KEYBOARD INTERACTIONS
+     * =========================================================================
+     */
+    window.addEventListener('mousemove', (e) => {
+      ptrX = Math.max(-1, Math.min(1, (e.clientX / window.innerWidth) * 2 - 1));
+      ptrY = Math.max(-1, Math.min(1, (e.clientY / window.innerHeight) * 2 - 1));
+      onMove(e.clientX);
+    });
+
+    function onDown(x) {
+      isDragging = true;
+      didDrag = false;
+      dragStartX = x;
+      lastPtrX = x;
+      dragStartPos = targetPos;
+      dragVel = 0;
+      stage.classList.add('dragging');
+    }
+
+    function onMove(x) {
+      if (!isDragging) return;
+      const dx = x - dragStartX;
+      if (Math.abs(dx) > 5) didDrag = true;
+      const pxPerCard = Math.max(210, window.innerWidth * 0.22);
+      targetPos = dragStartPos - dx / pxPerCard;
+      dragVel = (lastPtrX - x) / pxPerCard;
+      lastPtrX = x;
+    }
+
+    function onUp() {
+      if (!isDragging) return;
+      isDragging = false;
+      stage.classList.remove('dragging');
+      const flick = Math.max(-3, Math.min(3, dragVel * 7.0));
+      targetPos = Math.round(targetPos + flick);
+    }
+
+    stage.addEventListener('mousedown', (e) => { if (e.button === 0) onDown(e.clientX); });
+    window.addEventListener('mouseup', onUp);
+
+    stage.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) onDown(e.touches[0].clientX);
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (isDragging && e.touches.length === 1) {
+        ptrX = (e.touches[0].clientX / window.innerWidth) * 2 - 1;
+        ptrY = (e.touches[0].clientY / window.innerHeight) * 2 - 1;
+        onMove(e.touches[0].clientX);
+      }
+    }, { passive: true });
+    window.addEventListener('touchend', onUp);
+
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      targetPos += d * 0.0025;
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => { targetPos = Math.round(targetPos); }, 110);
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowRight') { e.preventDefault(); targetPos = Math.round(targetPos) + 1; }
+      else if (e.code === 'ArrowLeft') { e.preventDefault(); targetPos = Math.round(targetPos) - 1; }
+      else if (e.code === 'Space') { e.preventDefault(); togglePlay(activeIndex); }
+      else if (e.code === 'Escape') {
+        drawer.classList.add('closed'); btnReleases.classList.remove('active');
+        rigHud.classList.add('hidden-panel'); btnRig.classList.remove('active');
+      }
+    });
+
+    window.addEventListener('resize', applyCardSize);
+
+    /**
+     * =========================================================================
+     * 6. HIGH-SPEED POINTER, TOUCH, WHEEL & KEYBOARD INTERACTIONS
+     * =========================================================================
+     */
+    const DEG_PER_PX = 0.28; // High angular responsiveness
+
+    window.addEventListener('mousemove', (e) => {
+      ptrX = Math.max(-1, Math.min(1, (e.clientX / window.innerWidth) * 2 - 1));
+      ptrY = Math.max(-1, Math.min(1, (e.clientY / window.innerHeight) * 2 - 1));
+      onMove(e.clientX);
+    });
+
+    function onDown(x) {
+      isDragging = true;
+      didDrag = false;
+      targetAngle = null; // Yield immediately to user
+      angularVel = 0;
+      dragStartX = x;
+      dragStartAngle = currentAngle;
+      ptrSamples = [{ t: performance.now(), x }];
+      stage.classList.add('dragging');
+    }
+
+    function onMove(x) {
+      if (!isDragging) return;
+      const dx = x - dragStartX;
+      if (Math.abs(dx) > 5) didDrag = true;
+
+      // Direct, zero-lag angular tracking
+      currentAngle = dragStartAngle - dx * DEG_PER_PX * rigConfig.speedMult;
+
+      const now = performance.now();
+      ptrSamples.push({ t: now, x });
+      // Keep rolling ~80ms sample window
+      const cutoff = now - 80;
+      while (ptrSamples.length > 2 && ptrSamples[0].t < cutoff) {
+        ptrSamples.shift();
+      }
+    }
+
+    function onUp() {
+      if (!isDragging) return;
+      isDragging = false;
+      stage.classList.remove('dragging');
+
+      // Compute weighted flick velocity from rolling 80ms buffer
+      const now = performance.now();
+      const recent = ptrSamples.filter(s => now - s.t <= 85);
+      if (recent.length >= 2) {
+        const first = recent[0];
+        const last = recent[recent.length - 1];
+        const dtSec = Math.max(0.012, (last.t - first.t) / 1000);
+        const pxPerSec = (first.x - last.x) / dtSec;
+        const rawVel = pxPerSec * DEG_PER_PX * rigConfig.speedMult * 1.15;
+        angularVel = Math.max(-720, Math.min(720, rawVel));
+      }
+      ptrSamples = [];
+    }
+
+    stage.addEventListener('mousedown', (e) => { if (e.button === 0) onDown(e.clientX); });
+    window.addEventListener('mouseup', onUp);
+
+    stage.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) onDown(e.touches[0].clientX);
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (isDragging && e.touches.length === 1) {
+        ptrX = (e.touches[0].clientX / window.innerWidth) * 2 - 1;
+        ptrY = (e.touches[0].clientY / window.innerHeight) * 2 - 1;
+        onMove(e.touches[0].clientX);
+      }
+    }, { passive: true });
+    window.addEventListener('touchend', onUp);
+
+    // Fluid Wheel & Trackpad Scrolling: inject angular velocity directly
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      targetAngle = null;
+      lastWheelTime = performance.now();
+
+      // Normalize deltaMode (0: pixels, 1: lines, 2: pages)
+      let rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (e.deltaMode === 1) rawDelta *= 36;
+      else if (e.deltaMode === 2) rawDelta *= 320;
+
+      // High-responsiveness impulse so a single flick glides across multiple albums
+      const impulse = rawDelta * 1.45 * rigConfig.speedMult;
+      angularVel = Math.max(-680, Math.min(680, angularVel + impulse));
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        const base = targetAngle !== null ? Math.round(targetAngle / STEP_DEG) : Math.round(currentAngle / STEP_DEG);
+        targetAngle = (base + 1) * STEP_DEG;
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        const base = targetAngle !== null ? Math.round(targetAngle / STEP_DEG) : Math.round(currentAngle / STEP_DEG);
+        targetAngle = (base - 1) * STEP_DEG;
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay(activeIndex);
+      } else if (e.code === 'Escape') {
+        drawer.classList.add('closed'); btnReleases.classList.remove('active');
+        rigHud.classList.add('hidden-panel'); btnRig.classList.remove('active');
+      }
+    });
+
+    window.addEventListener('resize', applyCardSize);
+
+    /**
+     * =========================================================================
+     * 7. 120FPS-GRADE ANIMATION LOOP — GPU PARENT ROTATION & ZERO-FILTER CROSSFADE
+     * =========================================================================
+     */
+    let lastTime = performance.now();
+    const FRICTION = 2.2;        // Silky low-friction exponential decay
+    const SNAP_VEL_THRESH = 28;  // deg/sec below which turntable magnetic snap engages
+
+    function animate(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      // 1. Frame-Rate Independent Angular Physics
+      if (!isDragging) {
+        if (targetAngle !== null) {
+          // Smooth fast spring toward clicked card / arrow key target
+          const diff = targetAngle - currentAngle;
+          const springK = 14.0;
+          currentAngle += diff * (1 - Math.exp(-springK * dt));
+          angularVel = diff * springK * 0.4;
+          if (Math.abs(diff) < 0.04) {
+            currentAngle = targetAngle;
+            targetAngle = null;
+            angularVel = 0;
+          }
+        } else {
+          // Free-spinning momentum with silky exponential decay
+          currentAngle += angularVel * dt;
+          angularVel *= Math.exp(-FRICTION * dt);
+
+          // Seamless Magnetic Turntable Snap when coasting gently
+          const wheelIdle = (now - lastWheelTime) > 90;
+          if (wheelIdle && Math.abs(angularVel) < SNAP_VEL_THRESH) {
+            const nearestSlotAngle = Math.round(currentAngle / STEP_DEG) * STEP_DEG;
+            const snapDiff = nearestSlotAngle - currentAngle;
+            // Critically-damped blend so it settles effortlessly without grabbing
+            const blend = 1 - Math.exp(-9.5 * dt);
+            currentAngle += snapDiff * blend;
+            angularVel *= Math.exp(-6.0 * dt);
+            if (Math.abs(snapDiff) < 0.02 && Math.abs(angularVel) < 0.5) {
+              currentAngle = nearestSlotAngle;
+              angularVel = 0;
+            }
+          }
+        }
+      }
+
+      // 2. Subtle Z-Pullback & Bottom-Left Tilted Camera Rig + Gentle Mouse Parallax
+      const speed = Math.abs(angularVel);
+      const targetPull = -Math.min(130, speed * 0.22);
+      const camLerp = 1 - Math.exp(-8.5 * dt);
+      camPullZ += (targetPull - camPullZ) * camLerp;
+
+      const tRotX = rigConfig.pitchX + (-ptrY * 4.0);
+      const tRotY = ptrX * 6.0;
+      const tRotZ = rigConfig.tiltZ;
+
+      camRotX += (tRotX - camRotX) * camLerp;
+      camRotY += (tRotY - camRotY) * camLerp;
+      camRotZ += (tRotZ - camRotZ) * camLerp;
+
+      cameraRig.style.transform =
+        `translate3d(0px, 0px, ${camPullZ.toFixed(2)}px) ` +
+        `rotateZ(${camRotZ.toFixed(2)}deg) rotateX(${camRotX.toFixed(2)}deg) rotateY(${camRotY.toFixed(2)}deg)`;
+
+      // Decay beat pulse (frame-rate independent)
+      synth.pulse *= Math.exp(-8.0 * dt);
+
+      // Active centered album index
+      const nearest = mod(Math.round(currentAngle / STEP_DEG), N);
+      if (nearest !== activeIndex) {
+        activeIndex = nearest;
+        ambientGlow.style.background = `radial-gradient(circle, ${ALBUMS[activeIndex].accent} 0%, transparent 72%)`;
+        if (!synth.isPlaying) {
+          playingIndex = activeIndex;
+          syncPlayerUI();
+        }
+      }
+
+      // 3. GPU-ONLY: Rotate ONLY the single #ring-assembly container!
+      const R = rigConfig.radius;
+      ringAssembly.style.transform =
+        `translate3d(0px, 0px, ${(-R).toFixed(1)}px) rotateY(${(-currentAngle).toFixed(3)}deg)`;
+
+      // 4. Pure GPU-Composited Opacity Updates (Zero CSS filter, skip writes < 0.004)
+      for (let i = 0; i < N; i++) {
+        const cardAngle = i * STEP_DEG;
+        const deltaRad = ((cardAngle - currentAngle) * Math.PI) / 180;
+        const cosA = Math.cos(deltaRad); // +1 = front center, -1 = far opposite side
+
+        const frontFocus = Math.max(0, (cosA - 0.86) / 0.14);
+        const colorOp = frontFocus;
+
+        let dimOp, cardOp;
+        if (cosA >= 0) {
+          dimOp = (1 - frontFocus) * 0.48;
+          cardOp = 0.84 + frontFocus * 0.16;
+        } else {
+          const backT = -cosA; // 0 at sides -> 1 at 180° opposite
+          dimOp = 0.48 + backT * 0.20;
+          cardOp = rigConfig.backVis + (1 - backT) * (0.84 - rigConfig.backVis);
+        }
+
+        const node = cardNodes[i];
+
+        if (Math.abs(cardOp - node.lastOpacity) > 0.004) {
+          node.el.style.opacity = cardOp.toFixed(3);
+          node.lastOpacity = cardOp;
+        }
+        if (Math.abs(colorOp - node.lastColorOp) > 0.004) {
+          node.colorImg.style.opacity = colorOp.toFixed(3);
+          node.lastColorOp = colorOp;
+        }
+        if (Math.abs(dimOp - node.lastDimOp) > 0.004) {
+          node.dimEl.style.opacity = dimOp.toFixed(3);
+          node.lastDimOp = dimOp;
+        }
+
+        const isActive = frontFocus > 0.65;
+        if (isActive !== node.lastActive) {
+          node.el.classList.toggle('is-active', isActive);
+          node.lastActive = isActive;
+        }
+
+        const allowPtr = cosA > 0.2;
+        if (allowPtr !== node.lastPointer) {
+          node.el.style.pointerEvents = allowPtr ? 'auto' : 'none';
+          node.lastPointer = allowPtr;
+        }
+
+        if (i === playingIndex && synth.isPlaying) {
+          node.reticleCore.style.transform = `scale(${(1 + synth.pulse * 0.12).toFixed(3)})`;
+        }
+      }
+
+      // Ambient Glow Breathing
+      ambientGlow.style.opacity = (0.16 + (synth.isPlaying ? synth.pulse * 0.12 : 0)).toFixed(3);
+
+      // Audio Progress Bar Update
+      if (synth.isPlaying && !isScrubbing) {
+        synth.currentTime += dt;
+        const tr = ALBUMS[playingIndex];
+        if (synth.currentTime >= tr.duration) {
+          playingIndex = mod(playingIndex + 1, N);
+          synth.play(playingIndex, true);
+          syncPlayerUI();
+        }
+        const pct = (synth.currentTime / tr.duration) * 100;
+        progressFill.style.width = `${pct}%`;
+        progressKnob.style.left = `${pct}%`;
+        timeCurEl.textContent = fmtTime(synth.currentTime);
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    // Boot
+    window.onload = () => {
+      applyCardSize();
+      layoutStaticRingCards();
+      ambientGlow.style.background = `radial-gradient(circle, ${ALBUMS[0].accent} 0%, transparent 72%)`;
+      syncPlayerUI();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
